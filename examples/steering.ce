@@ -1,4 +1,0 @@
-# One synthetic observation. Positive values indicate a stronger right signal.
-input left
-input right
-output turn = right - left

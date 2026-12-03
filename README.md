@@ -1,32 +1,53 @@
 # Circle
 
-Circle 是一门面向具身智能的研究型编程语言。它的目标是从生物的感知与行动记录中推断控制策略，把策略表达成可读、可执行的 `.ce` 程序，并检验它在身体与环境相互作用时能否完成任务。
+Circle is a declarative language for specifying how a cell should respond to a signal. The research goal is to translate a desired behavior into a biological implementation. The first executable target is a **virtual cell**. A C++17 compiler reads a `.ce` specification and emits a standalone Python model so you can inspect and test the behavior over time. A physical implementation and its experimental validation are future research.
 
-首个研究问题是果蝇在行走中偏离原有航向后怎样转回来。我们计划用真实果蝇的记录推断候选规则，用 MaleCNS v1.0 的神经连接数据约束回路模型，再让数字果蝇执行规则。转向会改变下一刻的感知，程序要依据新的输入继续调整动作。向活体写入程序的研究暂缓。
+## A light-responsive reporter
 
-当前原型使用 `.ce` 作为约定后缀。C++17 参考解释器支持在一组命名输入上计算输出。下面的例子用两个合成输入演示一次求值。
+Suppose a reporter should brighten gradually when the light comes on and fade when it goes off. This program specifies that its level moves halfway toward the current light input on each tick. Both the input and the fluorescence output use arbitrary model units.
 
-## 运行一个程序
+```text
+input light
+state level tracks light by 0.5
+output fluorescence = level
+```
 
-在安装了 GNU Make 和支持 C++17 的编译器的环境中，从项目根目录运行
+Starting at zero, the light sequence `0, 8, 8, 0` produces fluorescence values of `0, 4, 6, 3`. Switching the light off after the third tick leaves a visible response on the fourth. [Example source](examples/light_reporter.ce)
+
+## Build and run
+
+Build the CLI with GNU Make and a C++17 toolchain. Running the compiled model and the test suite also requires Python 3 with its standard library.
 
 ```sh
 make
-./build/circle check examples/steering.ce
-./build/circle run examples/steering.ce left=2 right=5
+./build/circle check examples/light_reporter.ce
+./build/circle run examples/light_reporter.ce light=8
 ```
 
-最后一条命令输出 `turn=3`，表示右侧信号比左侧大 3。修改输入，或把示例中的 `right - left` 改成 `left - right`，即可观察同一组输入怎样产生不同输出。用 `make test` 运行命令行测试。
+`check` exits quietly on success. `run` evaluates one tick from zero and prints `fluorescence=4`. To carry state between ticks, compile the same program and import the result.
 
-## 代码与实验
+```sh
+./build/circle compile examples/light_reporter.ce > build/light_reporter.py
+PYTHONPATH=build python3 - <<'PY'
+import light_reporter as model
 
-| 位置 | 职责 |
+state = model.initial_state()
+for light in (0, 8, 8, 0):
+    outputs, state = model.step({"light": light}, state)
+    print(outputs["fluorescence"])
+PY
+```
+
+Run `make test` to exercise source validation, native evaluation and the generated Python module.
+
+## Framework
+
+| Component | Responsibility |
 | --- | --- |
-| [语言草案](docs/language.md) | 记录当前可执行子集，定义声明、名称、数值与错误行为。 |
-| [前端](src/frontend.cpp) | 读取源码、校验声明和输入引用，生成[程序表示](src/program.hpp)。 |
-| [运行时](src/runtime.cpp) | 接收已经检查的程序与一组输入值，按声明顺序计算结果。 |
-| [命令行](src/main.cpp) | 提供 `check`、`run` 和诊断，绑定具名输入。 |
-| [示例](examples/steering.ce) 与[测试](tests/cli.sh) | 通过公开命令检验程序行为。 |
-| [MaleCNS 实验设计](experiments/malecns/README.md) | 说明怎样用真实记录检验转向预测，再用数字身体检验航向控制。 |
+| [Language specification](docs/language.md) | Defines source syntax, numerical behavior and the interface of a compiled model. |
+| [Front end](src/frontend.cpp) | Checks declarations and resolves signal names to slots in the [model representation](src/program.hpp). |
+| [Reference runtime](src/runtime.cpp) | Evaluates a model tick and returns the outputs and next state. |
+| [Python target](src/compiler.cpp) | Emits a model that can be imported into a simulation or used in an experiment notebook. |
+| [Command line](src/main.cpp) | Exposes `check`, `run` and `compile`. |
 
-语言的下一个问题是如何表达记忆，让一段程序能区分瞬时偏差和持续偏差。时序语义确定后，就可以比较只读取当前观测的规则与保留近期观测的规则，看哪一种更能解释和控制转向。
+The next modeling milestone is to give ticks a physical duration and signals explicit units, then compare a predicted reporter time course against independent measurements. The example above is a specification with a hand-checkable result. Its coefficient is chosen for illustration.

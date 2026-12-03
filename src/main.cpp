@@ -1,11 +1,9 @@
 #include "program.hpp"
 
 #include <charconv>
-#include <cmath>
 #include <fstream>
 #include <iostream>
 #include <optional>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
@@ -15,18 +13,9 @@ namespace {
 
 void usage(std::ostream& out) {
     out << "Usage: circle check FILE\n"
+           "       circle compile FILE\n"
            "       circle run FILE [NAME=VALUE ...]\n"
            "       circle --help\n";
-}
-
-double parse_value(const std::string& text) {
-    std::istringstream stream(text);
-    double value;
-    if (text.find_first_not_of("0123456789.eE+-") != std::string::npos ||
-        !(stream >> std::noskipws >> value) || !stream.eof() || !std::isfinite(value)) {
-        throw std::runtime_error("expected a finite decimal number, got '" + text + "'");
-    }
-    return value;
 }
 
 std::vector<double> read_inputs(const circle::Program& program, int count, char** arguments) {
@@ -49,7 +38,12 @@ std::vector<double> read_inputs(const circle::Program& program, int count, char*
         if (binding->second.has_value()) {
             throw std::runtime_error("duplicate binding for input '" + name + "'");
         }
-        binding->second = parse_value(argument.substr(equals + 1));
+        const auto text = argument.substr(equals + 1);
+        const auto value = circle::parse_decimal(text);
+        if (!value) {
+            throw std::runtime_error("expected a finite decimal number, got '" + text + "'");
+        }
+        binding->second = value;
     }
 
     std::vector<double> values;
@@ -82,8 +76,8 @@ int main(int argc, char** argv) {
         return 0;
     }
     const std::string command = argc > 1 ? argv[1] : "";
-    if (argc < 3 || (command != "check" && command != "run") ||
-        (command == "check" && argc != 3)) {
+    if (argc < 3 || (command != "check" && command != "compile" && command != "run") ||
+        (command != "run" && argc != 3)) {
         usage(std::cerr);
         return 2;
     }
@@ -96,7 +90,9 @@ int main(int argc, char** argv) {
         }
         source.exceptions(std::ios::badbit);
         const auto program = circle::parse(source);
-        if (command == "run") {
+        if (command == "compile") {
+            circle::emit_python(std::cout, program);
+        } else if (command == "run") {
             const auto values = read_inputs(program, argc - 3, argv + 3);
             const auto outputs = circle::evaluate(program, values);
             for (std::size_t i = 0; i < program.outputs.size(); ++i) {
@@ -104,6 +100,9 @@ int main(int argc, char** argv) {
                 print_value(outputs.at(i));
                 std::cout << '\n';
             }
+        }
+        if (!std::cout.flush()) {
+            throw std::runtime_error("could not write output");
         }
     } catch (const std::exception& error) {
         std::cerr << "circle: " << filename << ": " << error.what() << '\n';

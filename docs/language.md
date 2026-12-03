@@ -1,30 +1,46 @@
-# Circle 语言草案
+# The Circle model language
 
-本草案描述参考解释器已实现的子集。一个 `.ce` 文件定义一组具名输入，以及在一次观测上计算的一个或多个输出。输入由调用方提供。
+One `.ce` file describes one virtual-cell model. Inputs come from the environment. State variables carry values between ticks. Outputs expose the response to the caller.
 
-```text
-input left
-input right
-output right_signal = right
-output turn = right - left
-```
+## Declarations
 
-## 语法
-
-每条声明占一行。空行和从 `#` 到行末的注释会被忽略。词之间可以使用空格或制表符，`=` 和 `-` 两侧的空格可省略。
+Write one declaration per line, with all inputs first, then any states, then one or more outputs. Blank lines and text from `#` to the end of a line are ignored.
 
 ```ebnf
-program     = { input_decl }, output_decl, { output_decl } ;
+program     = { input_decl }, { state_decl }, output_decl, { output_decl } ;
 input_decl  = "input", name ;
+state_decl  = "state", name, "tracks", name, "by", fraction ;
 output_decl = "output", name, "=", name, [ "-", name ] ;
 ```
 
-名称区分大小写，以 ASCII 字母或下划线开头，后续可使用字母、数字或下划线。`input` 和 `output` 为保留字。所有声明共用同一名称空间，名称须唯一。输出表达式中的每个操作数必须引用已经声明的输入。
+Names are case-sensitive. They begin with an ASCII letter or underscore and may also contain digits after the first character. Input, state and output names share a namespace. Declare each name once. The names `input` and `output` are reserved. The words `state`, `tracks` and `by` have special meaning in a state declaration and can also be used as names.
 
-## 执行语义
+A state tracks a declared input. Its fraction is a finite decimal literal from zero through one, inclusive. An output reads a declared input or state and can optionally subtract another input or state. For example, `output gap = light - level` reports how far the updated reporter level is from the current input.
 
-`circle check FILE` 校验整个文件。校验成功时静默退出。语法或名称有误时，解释器在标准错误流中报告文件和行号，并以非零状态退出。
+## One simulation tick
 
-`circle run FILE NAME=VALUE ...` 对每个输入绑定一次，参数顺序可任意。一个值可以是带正负号和十进制指数的有限浮点数。表达式可以直接传递一个输入，或计算两个输入的差。每次运行处理一个样本，所有表达式读取同一组输入。
+1. Supply one finite number for every input and the previous value of every state. All states start at zero on the first tick.
+2. For each state, compute `next = (1 - fraction) * previous + fraction * input`. Fraction zero retains the previous value and fraction one copies the input. The states update together.
+3. Evaluate the outputs using the current inputs and the newly computed states. Return the outputs and next state together.
 
-运行成功后，解释器按声明顺序输出各行 `名称=数值`。如果绑定错误或计算溢出，整次运行失败，标准输出没有部分结果。
+The model uses double-precision floating-point numbers. A tick is one sampling interval, and its physical duration is left to the caller. The fraction specifies the portion of the gap covered in one tick. Changing the sampling interval changes the physical interpretation of that fraction.
+
+## Command line
+
+| Command | Result |
+| --- | --- |
+| `circle check FILE` | Checks the whole program. Success produces no output. Source diagnostics include the file and line. |
+| `circle run FILE NAME=VALUE ...` | Executes one tick from zero state and prints one `name=value` line per output in declaration order. Bind each input exactly once, in any order. |
+| `circle compile FILE` | Writes an importable Python 3 module to standard output. Redirect it to a `.py` file to use it. |
+
+The CLI accepts signed decimal inputs and scientific notation. Invalid source, invalid bindings and non-finite arithmetic cause a nonzero exit and a diagnostic on standard error.
+
+## Compiled Python interface
+
+| Symbol | Meaning |
+| --- | --- |
+| `INPUTS`, `STATES`, `OUTPUTS` | Signal names in declaration order. |
+| `initial_state()` | A new dictionary mapping each state name to zero. |
+| `step(inputs, state)` | Takes dictionaries keyed by the declared names and returns `(outputs, next_state)`. Both results are new dictionaries. |
+
+Each call advances one tick. Pass the returned state to the next call to continue a run, or call `initial_state()` to start a separate simulation. Inputs and state must supply exactly their declared keys and finite numeric values. A failed step leaves the caller's dictionaries available for inspection or retry.

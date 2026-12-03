@@ -1,0 +1,4 @@
+# The modeled reporter closes half the gap to the light input each tick.
+input light
+state level tracks light by 0.5
+output fluorescence = level

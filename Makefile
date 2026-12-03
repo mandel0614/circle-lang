@@ -1,5 +1,5 @@
 CXXFLAGS ?= -O2
-SOURCES := src/main.cpp src/frontend.cpp src/runtime.cpp
+SOURCES := src/main.cpp src/frontend.cpp src/runtime.cpp src/compiler.cpp
 OBJECTS := $(patsubst src/%.cpp,build/%.o,$(SOURCES))
 
 .PHONY: all test
@@ -9,7 +9,7 @@ build/circle: $(OBJECTS)
 	$(CXX) $(LDFLAGS) $(OBJECTS) $(LDLIBS) -o $@
 
 build/%.o: src/%.cpp | build
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -std=c++17 -Wall -Wextra -Wpedantic -MMD -MP -c $< -o $@
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -std=c++17 -ffp-contract=off -Wall -Wextra -Wpedantic -MMD -MP -c $< -o $@
 
 build:
 	mkdir -p $@
